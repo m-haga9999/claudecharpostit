@@ -126,7 +126,7 @@ class MemoForm : Form
 
     int Px(float v) { return (int)Math.Round(v * dpi); }
     int StripH { get { return Px(26); } }
-    int FootH { get { return Px(24); } }
+    int FootH { get { return Px(38); } } // tall enough that the text box never covers Clawd
     int Pad { get { return Px(8); } }
     Rectangle CloseRect { get { return new Rectangle(ClientSize.Width - Px(28), 0, Px(28), StripH); } }
     Rectangle PinRect { get { return new Rectangle(ClientSize.Width - Px(54), 0, Px(26), StripH); } }
@@ -303,10 +303,10 @@ class MemoForm : Form
 
         // footer: when it was last edited, and the little Clawd charm in the corner
         using (var tb = new SolidBrush(Art.Soft))
-            g.DrawString(updated.ToString("M/d HH:mm") + " 更新", smallFont, tb, Pad, h - FootH + Px(4));
-        float pw = Px(1.5f), ph = pw * 2;
+            g.DrawString(updated.ToString("M/d HH:mm") + " 更新", smallFont, tb, Pad, h - Px(22));
+        float pw = Math.Max(2, Px(2)), ph = pw * 2; // whole pixels, same 1:2 dots as the clock
         using (var ob = new SolidBrush(Art.Orange))
-            Art.Clawd(g, ob, w - Px(8) - pw * Art.Cols, h - Px(7) - ph * Art.Rows, pw, ph);
+            Art.Clawd(g, ob, w - Px(10) - pw * Art.Cols, h - Px(8) - ph * Art.Rows, pw, ph);
     }
 
     // ---------- window behaviour: drag by the strip, resize at the edges ----------
