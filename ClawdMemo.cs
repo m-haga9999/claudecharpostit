@@ -122,14 +122,15 @@ class MemoForm : Form
     Font smallFont;
     float fontSize = 13f;
     DateTime updated = DateTime.Now;
-    int hover; // 0 none, 1 pin, 2 close
+    int hover; // 0 none, 1 pin, 2 close, 3 minimize
 
     int Px(float v) { return (int)Math.Round(v * dpi); }
     int StripH { get { return Px(26); } }
     int FootH { get { return Px(38); } } // tall enough that the text box never covers Clawd
     int Pad { get { return Px(8); } }
     Rectangle CloseRect { get { return new Rectangle(ClientSize.Width - Px(28), 0, Px(28), StripH); } }
-    Rectangle PinRect { get { return new Rectangle(ClientSize.Width - Px(54), 0, Px(26), StripH); } }
+    Rectangle MinRect { get { return new Rectangle(ClientSize.Width - Px(54), 0, Px(26), StripH); } }
+    Rectangle PinRect { get { return new Rectangle(ClientSize.Width - Px(80), 0, Px(26), StripH); } }
 
     public MemoForm()
     {
@@ -195,7 +196,13 @@ class MemoForm : Form
 
     protected override CreateParams CreateParams
     {
-        get { var cp = base.CreateParams; cp.ClassStyle |= 0x20000; return cp; } // CS_DROPSHADOW
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ClassStyle |= 0x20000; // CS_DROPSHADOW
+            cp.Style |= 0x20000;      // WS_MINIMIZEBOX: clicking the taskbar button minimizes too
+            return cp;
+        }
     }
 
     protected override void OnShown(EventArgs e)
@@ -267,7 +274,7 @@ class MemoForm : Form
         box.Bounds = new Rectangle(Pad + Px(2), StripH + Px(6), ClientSize.Width - 2 * Pad - Px(2), ClientSize.Height - StripH - Px(6) - FootH);
     }
 
-    protected override void OnResize(EventArgs e) { base.OnResize(e); if (box != null) LayoutBox(); }
+    protected override void OnResize(EventArgs e) { base.OnResize(e); if (box != null && WindowState != FormWindowState.Minimized) LayoutBox(); }
 
     Rectangle FootRect() { return new Rectangle(0, ClientSize.Height - FootH, ClientSize.Width, FootH); }
 
@@ -280,12 +287,13 @@ class MemoForm : Form
         using (var sb = new SolidBrush(Art.Strip)) g.FillRectangle(sb, 0, 0, w, StripH);
         using (var ep = new Pen(Art.Edge)) g.DrawRectangle(ep, 0, 0, w - 1, h - 1);
 
-        // pin (stay on top) and close buttons
+        // pin (stay on top), minimize and close buttons
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using (var hb = new SolidBrush(Art.Edge))
         {
             if (hover == 1) g.FillRectangle(hb, PinRect);
             if (hover == 2) g.FillRectangle(hb, CloseRect);
+            if (hover == 3) g.FillRectangle(hb, MinRect);
         }
         var pc = new PointF(PinRect.X + PinRect.Width / 2f, PinRect.Y + PinRect.Height / 2f);
         float pr = Px(4.5f);
@@ -299,6 +307,8 @@ class MemoForm : Form
         {
             g.DrawLine(xp, cc.X - cr, cc.Y - cr, cc.X + cr, cc.Y + cr);
             g.DrawLine(xp, cc.X - cr, cc.Y + cr, cc.X + cr, cc.Y - cr);
+            float mx = MinRect.X + MinRect.Width / 2f;
+            g.DrawLine(xp, mx - cr, cc.Y, mx + cr, cc.Y);
         }
 
         // footer: when it was last edited, and the little Clawd charm in the corner
@@ -323,7 +333,7 @@ class MemoForm : Form
             int hit;
             if (t && l) hit = 13; else if (t && r) hit = 14; else if (b && l) hit = 16; else if (b && r) hit = 17;
             else if (l) hit = 10; else if (r) hit = 11; else if (t) hit = 12; else if (b) hit = 15;
-            else if (p.Y < StripH && !PinRect.Contains(p) && !CloseRect.Contains(p)) hit = 2; // HTCAPTION
+            else if (p.Y < StripH && !PinRect.Contains(p) && !MinRect.Contains(p) && !CloseRect.Contains(p)) hit = 2; // HTCAPTION
             else hit = 1; // HTCLIENT
             m.Result = (IntPtr)hit;
             return;
@@ -335,12 +345,12 @@ class MemoForm : Form
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        int h = PinRect.Contains(e.Location) ? 1 : CloseRect.Contains(e.Location) ? 2 : 0;
+        int h = PinRect.Contains(e.Location) ? 1 : CloseRect.Contains(e.Location) ? 2 : MinRect.Contains(e.Location) ? 3 : 0;
         if (h != hover)
         {
             hover = h;
-            Invalidate(new Rectangle(PinRect.X, 0, PinRect.Width + CloseRect.Width, StripH));
-            tip.SetToolTip(this, h == 1 ? (TopMost ? "最前面: オン" : "最前面: オフ") : h == 2 ? "閉じる（メモは保存されます）" : "");
+            Invalidate(new Rectangle(PinRect.X, 0, PinRect.Width + MinRect.Width + CloseRect.Width, StripH));
+            tip.SetToolTip(this, h == 1 ? (TopMost ? "最前面: オン" : "最前面: オフ") : h == 2 ? "閉じる（メモは保存されます）" : h == 3 ? "最小化" : "");
         }
     }
 
@@ -352,6 +362,7 @@ class MemoForm : Form
         if (e.Button == MouseButtons.Right) { menu.Show(this, e.Location); return; }
         if (e.Button != MouseButtons.Left) return;
         if (PinRect.Contains(e.Location)) { TopMost = !TopMost; SaveSettings(); Invalidate(); tip.SetToolTip(this, TopMost ? "最前面: オン" : "最前面: オフ"); }
+        else if (MinRect.Contains(e.Location)) WindowState = FormWindowState.Minimized;
         else if (CloseRect.Contains(e.Location)) Close();
     }
 
@@ -407,9 +418,11 @@ class MemoForm : Form
         try
         {
             Directory.CreateDirectory(Dir);
+            // while minimized, Left/Top are off-screen placeholders, so save the normal position
+            var r = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             var ci = System.Globalization.CultureInfo.InvariantCulture;
             File.WriteAllLines(Cfg, new[] {
-                "x=" + Left, "y=" + Top, "w=" + Width, "h=" + Height,
+                "x=" + r.Left, "y=" + r.Top, "w=" + r.Width, "h=" + r.Height,
                 "top=" + (TopMost ? "1" : "0"), "font=" + fontSize.ToString(ci) });
         }
         catch { }
